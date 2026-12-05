@@ -1,0 +1,31 @@
+# Secrets & local model configuration
+.env
+.env.*
+.video-explainer.json
+
+# Dependencies & Python environments
+node_modules/
+.venv/
+__pycache__/
+*.pyc
+
+# Build, cache & OS artifacts
+out/
+dist/
+build/
+.cache/
+.DS_Store
+*.log
+*.tsbuildinfo
+
+# Local media & generated video outputs
+*.mp4
+!sample-videos/*.mp4
+*.wav
+*.mp3
+videos/
+
+# Temporary Remotion runner staging files
+skills/video-explainer/template/src/.active-video/
+skills/video-explainer/template/src/entry-active.ts
+skills/video-explainer/template/public/active-*

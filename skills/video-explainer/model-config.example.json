@@ -1,0 +1,19 @@
+{
+  "provider": "openai-api-compatible",
+  "baseUrl": "http://localhost:11434/v1",
+  "model": "YOUR_MODEL_NAME",
+  "apiKey": "local",
+  "enableWriterAgent": true,
+  "maxWriterDirectorRounds": 1,
+  "enableMultiAgentSwarm": true,
+  "animatorConcurrency": 2,
+  "reasoningBudgetTokens": 1500,
+  "enableVision": true,
+  "enableThinking": true,
+  "enableVisionThinking": true,
+  "enableLocalSelfHeal": true,
+  "enablePolishPass": true,
+  "verboseLogs": true,
+  "maxFixAttempts": 3,
+  "maxPolishAttempts": 1
+}

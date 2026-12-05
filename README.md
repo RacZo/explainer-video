@@ -1,0 +1,234 @@
+# Video Explainer (`video-explainer`)
+
+An open-source AI Agent Skill that turns any topic, article, or concept into a polished ~30-second explainer video with **bespoke React + Three.js motion graphics**, **free local Kokoro TTS narration**, **synthesized zero-license SFX**, and **word-synced captions**.
+
+## Architecture
+
+- **Unified Scaffold-First Multi-Agent Studio Pipeline (`Writer ↔ Director → Kokoro TTS → Deterministic Scaffold → Early Editor → Parallel Animator Swarm → Final Editor Cut → Director Vision QA`)** — shared identically across both Local Studio Mode and Harness Studio Mode:
+  1. **Writer & Director Alignment (1 Bounded Round)**: The **Writer Agent** drafts the narration (`script-draft.json`), the **Director Agent** designs the grounded `Y = 0` storyboard (`storyboard.json`) with named `anchors`, `palette`, canonical `sharedProps`, and per-scene `startState → endState` handoff pose contracts, and the Writer locks `manifest.json` in one pass.
+  2. **Kokoro TTS & SFX**: Generates narration audio (`narration.wav`), SFX (`sfx.wav`), and exact per-beat/per-word timings (`captions.json`) upfront so every downstream agent builds to exact timestamps.
+  3. **Deterministic Scaffold + Early Editor (`props.tsx` + `World.tsx`)**: `scaffold_project.mjs` emits guaranteed-compiling boilerplate (`index.ts`, `scenes/types.ts`, scene stubs, crisp non-ghosting `isActive` beat switching, properly centered `<KineticLabel>`s, and strictly ascending `<CameraRig>` keyframes wired to `captions.json`). The **Early Editor** then builds the canonical reusable 3D prop library and `<SharedStage />` in `props.tsx` and verifies `tsc --noEmit` *before* any Animator starts—eliminating cross-scene prop drift and geometry mismatches.
+  4. **Parallel Animator Swarm (`scenes/Scene1.tsx`..`SceneN.tsx`)**: Runs Animator sub-agents concurrently (`animatorConcurrency` in Local Mode, parallel subagents in Harness Mode), each importing identical reusable props & `ANCHORS` from `../props` and honoring exact `startState → endState` handoff poses.
+  5. **Final Editor Cut & Director Vision QA (1 Pass Default)**: The **Editor** refines cross-scene camera sweeps/transitions, `render_video.mjs` renders `0.5×` scene (`scene-*.png`) and boundary transition stills (`transition-*.png`), and the **Director** inspects them visually with bounded reasoning (`reasoningBudgetTokens`) to dispatch targeted Animator/Editor fixes (plus `thinking=false` `tsc`/runtime self-healing) before `1080p` MP4 export.
+- **Model Parity & Fast Reasoning Budgets**:
+  - **Local Studio Mode (`local-autonomous`)**: Defaults to `reasoningBudgetTokens: 1500` (~25% of uncapped reasoning), `maxWriterDirectorRounds: 1`, `maxPolishAttempts: 1` (configurable up to `2+`), and `maxFixAttempts: 3`.
+  - **Harness Studio Mode (`harness`: Gemini, Claude, Codex)**: Runs the exact same scaffold-first multi-agent stages and artifact contract in [SKILL.md](./skills/video-explainer/SKILL.md), using real subagents when supported by the harness (with graceful sequential role fallback) and the same `1`-pass Vision QA default cap.
+- **10 Selectable Explainer Styles**: Choose from `kurzgesagt-3d` (default), `2.5d-parallax`, `isometric`, `motion-graphics`, `2d-storytelling`, `whiteboard`, `kinetic-typography`, `comic-book`, `claymation-stopmotion`, or `mixed-media-collage` (see [styles.md](./skills/video-explainer/references/styles.md)).
+
+### Multi-Agent Studio Workflow
+
+```mermaid
+flowchart TD
+    Topic["User Topic & Visual Style"] --> Writer
+
+    subgraph Align["1. Script & Storyboard Alignment (1 Bounded Round)"]
+        Writer["Writer Agent: Drafts script-draft.json"] --> DirectorPlan["Director Agent: Designs Y=0 storyboard.json (anchors, sharedProps, startState/endState)"]
+        DirectorPlan -->|"Visual & pacing notes"| WriterLock["Writer Agent: Locks manifest.json"]
+    end
+
+    WriterLock --> TTS["2. Kokoro TTS & SFX: narration.wav, sfx.wav, captions.json"]
+    TTS --> Scaffold["3a. Deterministic Scaffold (scaffold_project.mjs): index.ts, scenes/types.ts, World.tsx, starter props.tsx"]
+    Scaffold --> EarlyEditor["3b. Early Editor Agent: Authors reusable props.tsx & SharedStage + Early tsc Check"]
+
+    subgraph Swarm["4. Parallel Animator Swarm (imports ../props, honors startState -> endState)"]
+        direction LR
+        A1["Animator 1 -> scenes/Scene1.tsx"]
+        A2["Animator 2 -> scenes/Scene2.tsx"]
+        AN["Animator N -> scenes/SceneN.tsx"]
+    end
+
+    EarlyEditor -->|"Verified props.tsx + World.tsx contract"| A1
+    EarlyEditor -->|"Verified props.tsx + World.tsx contract"| A2
+    EarlyEditor -->|"Verified props.tsx + World.tsx contract"| AN
+
+    A1 --> FinalEditor
+    A2 --> FinalEditor
+    AN --> FinalEditor
+
+    FinalEditor["5. Final Editor Cut: Polishes CameraRig, Transitions & Audio Sync in World.tsx"] --> Check{"tsc --noEmit & 0.5x Stills Render"}
+
+    Check -->|"TS / R3F error (up to maxFixAttempts)"| SelfHeal["Self-Heal Pass (thinking=false)"]
+    SelfHeal --> Check
+
+    Check -->|"scene-*.png & transition-*.png"| DirectorQA{"6. Director Vision QA (Default: 1 Pass, Multimodal + Bounded Reasoning)"}
+
+    DirectorQA -->|"Targeted scene fixes (up to maxPolishAttempts)"| Swarm
+    DirectorQA -->|"Camera / stage / shared prop fixes"| FinalEditor
+    DirectorQA -->|"Approved"| FinalMP4["7. Final 1080p MP4 Export"]
+```
+
+## Sample Videos
+
+All three sample videos below were generated from the exact same prompt using the `motion-graphics` visual style (`editorial-warm` theme, `16:9`, `1080p`, local Kokoro `af_heart` TTS + synthesized SFX + word-highlight captions) so you can compare output quality and turnaround time across models:
+
+> **Prompt:** `Create a 30 second animated video about "How to cook an omelette French Style"`
+
+| # | Model | Workflow Used (Historical Run) | Video | Duration | Size | Est. Generation Time | Pipeline Summary |
+| :- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| 1 | **Gemini** | Single-Agent Paid Harness (`World.tsx` only) | [`sample-videos/french-omelette-gemini.mp4`](./sample-videos/french-omelette-gemini.mp4) | `29.6s` | `9.1 MB` | ~6 min | 6 beats (84 words); `manifest.json`, `storyboard.json`, unified `World.tsx`, 1 Vision QA pass (6 scenes + 1 transition) + 1 polish pass |
+| 2 | **Claude** | Single-Agent Paid Harness (`World.tsx` only) | [`sample-videos/french-omelette-claude.mp4`](./sample-videos/french-omelette-claude.mp4) | `30.4s` | `4.7 MB` | ~3 min | 6 beats (90 words); `manifest.json`, unified `World.tsx`, 1 Vision QA pass (4 key scenes) + 1 fix pass |
+| 3 | **Local Qwen 3.8 27B** | Full Multi-Agent Studio Swarm (`local-autonomous`) | [`sample-videos/french-omelette-local-qwen.mp4`](./sample-videos/french-omelette-local-qwen.mp4) | `24.2s` | `4.8 MB` | ~29 min | 6 beats (76 words); Writer ↔ Director alignment, 6-scene parallel Animator swarm (`Scene1..6.tsx`), Editor stitch, and 2 full Director Vision QA + polish passes |
+
+> **Workflow Comparison Note:** These three sample videos were captured **before** introducing the unified scaffold-first multi-agent pipeline (`scaffold_project.mjs` + Early Editor `props.tsx`). In that earlier version of the skill, **Gemini** and **Claude** ran a quota-saving single-agent harness flow (one unified `World.tsx` + 1 QA pass), whereas **Local Qwen 3.8 27B** ran the full multi-agent studio pipeline (18+ LLM calls across Writer, Director, 6 parallel Animators, Editor, and 2 Vision QA rounds)—which directly accounts for much of the turnaround time gap. The current skill now standardizes **both** Harness Mode and Local Studio Mode onto the exact same scaffold-first multi-agent contract and `1`-pass Vision QA default.
+
+> **Tip on Open-Source Vision Models for Local Studio Mode:** Because the **Director Vision QA** and targeted **Animator/Editor revision** stages rely heavily on inspecting rendered `0.5×` 3D stills for spatial grounding, camera framing, and object overlap while generating React/Three.js code, open-source models specifically tuned for **vision-language (multimodal) reasoning** can produce noticeably stronger visual QA and geometry fixes than general-purpose checkpoints. Top open-weight vision models to try on Hugging Face include:
+> 1. **[Qwen/Qwen2.5-VL-72B-Instruct](https://huggingface.co/Qwen/Qwen2.5-VL-72B-Instruct)** — High-accuracy spatial/temporal visual reasoning, dynamic resolution, and strong structured output/coding support (widely supported in vLLM, Ollama, and llama.cpp).
+> 2. **[OpenGVLab/InternVL3-78B](https://huggingface.co/OpenGVLab/InternVL3-78B)** — Native multimodal pretraining with fine-grained spatial localization, object counting, and high-resolution image tiling ideal for catching 3D clipping or floating artifacts.
+> 3. **[google/gemma-3-27b-it](https://huggingface.co/google/gemma-3-27b-it)** — Compact workstation-friendly 27B multimodal model with a 128K context window and strong visual-linguistic instruction adherence.
+
+## Model Configuration (File-Based Local Config vs. Harness)
+
+Instead of pasting endpoint URLs or API keys into chat, the skill uses a gitignored local config file `.video-explainer.json` (modeled on [model-config.example.json](./skills/video-explainer/model-config.example.json)). On initial setup in an agent harness, the skill runs `--init` and gives you a clickable link to open `.video-explainer.json` in your editor—no secrets ever enter chat history.
+
+If you don't configure a local model (or run `--reset`), the skill seamlessly uses whichever model is already active in your harness (Gemini, Claude, Codex, etc.).
+
+```bash
+# 1. Create .video-explainer.json in the project root (gitignored, 0600 permissions)
+node skills/video-explainer/scripts/configure_model.mjs --init
+
+# Or create a shared global config in ~/.config/video-explainer/config.json across repos
+node skills/video-explainer/scripts/configure_model.mjs --init --global
+
+# 2. Edit the generated JSON file in your editor to set baseUrl, model, apiKey, and boolean flags
+# 3. Verify the configured endpoint, inspect masked config, or switch back to harness
+node skills/video-explainer/scripts/configure_model.mjs --show
+node skills/video-explainer/scripts/configure_model.mjs --test
+node skills/video-explainer/scripts/configure_model.mjs --reset
+```
+
+### `.video-explainer.json` Schema & Capability Flags
+
+```json
+{
+  "provider": "openai-api-compatible",
+  "baseUrl": "http://localhost:11434/v1",
+  "model": "YOUR_MODEL_NAME",
+  "apiKey": "local",
+  "enableWriterAgent": true,
+  "maxWriterDirectorRounds": 1,
+  "enableMultiAgentSwarm": true,
+  "animatorConcurrency": 2,
+  "reasoningBudgetTokens": 1500,
+  "enableVision": true,
+  "enableThinking": true,
+  "enableVisionThinking": true,
+  "enableLocalSelfHeal": true,
+  "enablePolishPass": true,
+  "verboseLogs": true,
+  "maxFixAttempts": 3,
+  "maxPolishAttempts": 1
+}
+```
+
+| Key | Default | Description |
+| :--- | :--- | :--- |
+| `enableWriterAgent` | `true` | Runs the Writer Agent to draft narration from the prompt, align with the Director's storyboard, and lock `manifest.json`. |
+| `maxWriterDirectorRounds` | `1` | Caps Writer ↔ Director negotiation to 1 bounded alignment round (`0` skips Writer alignment and lets Director write `manifest.json` in 1 call). |
+| `enableMultiAgentSwarm` | `true` | Enables the scaffold-first Early Editor (`props.tsx` + `World.tsx`) → Parallel Animator Swarm (`scenes/Scene*.tsx`) → Final Editor Cut → Director Vision Review pipeline (pass `--single-agent` to bypass). |
+| `animatorConcurrency` | `2` | Number of Animator sub-agents running concurrently in the swarm (minimum `1`, default `2`). |
+| `reasoningBudgetTokens` | `1500` | Caps local model internal reasoning per call (~25% of uncapped runs, minimum `256`) so agents stay fast and focused while automatically retrying with `thinking=false` if a call ever hits its budget. |
+| `enableVision` | `true` | Sends rendered `scene-*.png` and `transition-*.png` QA stills to the Director (and targeted Animators/Editor on revisions) via multimodal `image_url` inputs (falls back automatically to code-only QA on HTTP 400/422). |
+| `enableThinking` | `true` | Enables bounded reasoning (`reasoningBudgetTokens`) for Writer, Director, Early/Final Editor, and Animator sub-agents (mechanical `tsc`/runtime fixes always use fast `thinking=false`). |
+| `enableVisionThinking` | `true` | Enables bounded reasoning when the Director/sub-agents visually inspect rendered QA stills. |
+| `enableLocalSelfHeal` | `true` | Feeds `npx tsc --noEmit` and R3F runtime render errors back into the local model automatically (up to `maxFixAttempts`). |
+| `enablePolishPass` | `true` | Enables the Director visual QA + targeted Animator/Editor revision loop (up to `maxPolishAttempts` rounds, with automatic snapshot rollback on failure). |
+| `verboseLogs` | `true` | Streams live `[Orchestrator -> <model>]` prompts and `[Local Model Reasoning]` tokens to `stderr` (harness task logs), saves the full Markdown transcript to `videos/<slug>/local-conversation.md`, and includes compact `conversationLog` highlights in output. |
+| `maxFixAttempts` | `3` | Maximum TypeScript/runtime self-heal retries per check on the local model. |
+| `maxPolishAttempts` | `1` | Maximum Director QA review/revision iterations (default `1` for parity across Local and Harness modes; set `2+` for extra polish passes or `0` to skip). |
+
+- **Discovery order**: `--config <path>` / `VIDEO_EXPLAINER_CONFIG` → `./.video-explainer.json` → `~/.config/video-explainer/config.json` → harness default (`--reset` switches `provider` to `harness`).
+- **Environment variable overrides**: `VIDEO_EXPLAINER_CONFIG`, `VIDEO_EXPLAINER_PROVIDER`, `VIDEO_EXPLAINER_BASE_URL`, `VIDEO_EXPLAINER_MODEL`, `VIDEO_EXPLAINER_API_KEY`, `VIDEO_EXPLAINER_ENABLE_WRITER_AGENT`, `VIDEO_EXPLAINER_MAX_WRITER_DIRECTOR_ROUNDS`, `VIDEO_EXPLAINER_ENABLE_MULTI_AGENT_SWARM`, `VIDEO_EXPLAINER_ANIMATOR_CONCURRENCY`, `VIDEO_EXPLAINER_REASONING_BUDGET_TOKENS`, `VIDEO_EXPLAINER_ENABLE_VISION`, `VIDEO_EXPLAINER_ENABLE_THINKING`, `VIDEO_EXPLAINER_ENABLE_VISION_THINKING`, `VIDEO_EXPLAINER_ENABLE_LOCAL_SELF_HEAL`, `VIDEO_EXPLAINER_ENABLE_POLISH_PASS`, `VIDEO_EXPLAINER_VERBOSE_LOGS`, `VIDEO_EXPLAINER_MAX_FIX_ATTEMPTS`, and `VIDEO_EXPLAINER_MAX_POLISH_ATTEMPTS`.
+
+### Common Local Server Presets
+
+| Server | Typical Base URL | Default API Key |
+| :--- | :--- | :--- |
+| **Ollama** | `http://localhost:11434/v1` | `ollama` (any non-empty string) |
+| **LM Studio** | `http://localhost:1234/v1` | `lm-studio` |
+| **vLLM** | `http://localhost:8000/v1` | Configured `--api-key` or `local` |
+| **llama.cpp (`llama-server`)** | `http://localhost:8080/v1` | `local` |
+
+### Autonomous Local Pipeline Usage
+
+Once `.video-explainer.json` is saved, run the full studio pipeline with one command:
+
+```bash
+# New video (Writer <-> Director -> Kokoro TTS -> Deterministic Scaffold -> Early Editor -> Animator Swarm -> Final Editor -> Director Vision QA -> 1080p MP4)
+node skills/video-explainer/scripts/run_local_pipeline.mjs \
+  --topic "How solar panels work" \
+  --style kurzgesagt-3d \
+  --format 16:9
+
+# Revise an existing project using only the local model
+node skills/video-explainer/scripts/run_local_pipeline.mjs \
+  --project videos/how-solar-panels-work \
+  --feedback "Brighten the sky contrast and enlarge the electron flow arrows"
+```
+
+Useful flags: `--skip-polish`, `--stills-only`, `--single-agent`, `--verbose`, `--quiet`, `--config <path>`, `--dry-run`.
+
+## Prerequisites
+
+- **Node.js 20+** (Remotion bundles its own headless Chromium and FFmpeg)
+- **uv** (`https://docs.astral.sh/uv/`) for zero-setup Python execution
+
+## Quickstart (Manual / Harness Pipeline)
+
+### 1. Install Remotion Template Dependencies
+
+```bash
+cd skills/video-explainer/template
+npm install
+```
+
+### 2. Generate Local Kokoro Narration, SFX & Captions
+
+```bash
+uv run skills/video-explainer/scripts/generate_narration.py \
+  --manifest videos/<slug>/manifest.json \
+  --out-dir videos/<slug>
+```
+
+### 3. Generate Deterministic Scaffold (`index.ts`, `World.tsx`, `props.tsx`, `scenes/`)
+
+```bash
+node skills/video-explainer/scripts/scaffold_project.mjs \
+  --project videos/<slug> \
+  --force
+```
+
+### 4. Typecheck, QA Stills (`--stills-only`), & Final MP4
+
+```bash
+# Typecheck only (used by local self-healing loop)
+node skills/video-explainer/scripts/render_video.mjs \
+  --project videos/<slug> \
+  --typecheck-only
+
+# Typecheck + render 0.5x scene & transition QA stills (compact output)
+node skills/video-explainer/scripts/render_video.mjs \
+  --project videos/<slug> \
+  --stills-only
+
+# Render full 16:9 1080p MP4
+node skills/video-explainer/scripts/render_video.mjs \
+  --project videos/<slug>
+```
+
+Optional flags:
+- `--music path/to/track.mp3` — Add looping background music with automatic speech ducking
+- `--gl swiftshader` — Override WebGL renderer (`angle`, `swiftshader`, `egl`, `vulkan`, `swangle`)
+- `--align whisper` (on `generate_narration.py` with `uv run --with faster-whisper ...`) — Millisecond Whisper alignment
+- `--provider openai|elevenlabs|gemini` — Optional BYOK cloud TTS voices
+
+## Installing as an Agent Skill
+
+This repository uses the portable Agent Skills format (`SKILL.md`, `scripts/`, `references/`, `template/`):
+
+- **Antigravity / Codex / `.agents` discovery**: Symlink or copy `skills/video-explainer` into `.agents/skills/video-explainer` (already linked in this repo) or `~/.gemini/config/skills/video-explainer`.
+- **Claude Code**: Symlink or copy `skills/video-explainer` into `.claude/skills/video-explainer` or `~/.claude/skills/video-explainer`.
+- **Skills CLI**: `npx skills add <your-repo-url> --skill video-explainer`
+
+## License
+
+MIT — see [LICENSE](./LICENSE).
