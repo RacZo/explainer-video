@@ -20,7 +20,7 @@ export const DefaultWorld: WorldComponent = ({
     theme={theme}
     overlay={
       <KineticLabel
-        text="Video Explainer Motion World"
+        text="Explainer Video Motion World"
         currentMs={currentMs}
         startMs={0}
         endMs={30000}
@@ -50,7 +50,7 @@ export const DefaultWorld: WorldComponent = ({
 );
 
 export const defaultManifest: VideoManifest = {
-  title: 'Video Explainer Starter',
+  title: 'Explainer Video Starter',
   topic: 'Motion Graphics World',
   style: 'kurzgesagt-3d',
   theme: 'kurzgesagt-cosmos',

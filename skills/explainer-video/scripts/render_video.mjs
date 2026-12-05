@@ -203,7 +203,7 @@ function main() {
       musicFile = stagePublicAsset(absMusic, 'active-music');
     }
 
-    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'video-explainer-'));
+    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'explainer-video-'));
     propsPath = path.join(tmpDir, 'props.json');
     fs.writeFileSync(
       propsPath,

@@ -191,7 +191,7 @@ async function main() {
 
   if (!args.dryRun && (cfg.provider !== 'openai-api-compatible' || !cfg.configured)) {
     throw new Error(
-      `Local OpenAI-API-compatible model not configured. Run "node skills/video-explainer/scripts/configure_model.mjs --init" and fill in ${cfg.configPath}, or pass --base-url and --model.`,
+      `Local OpenAI-API-compatible model not configured. Run "node skills/explainer-video/scripts/configure_model.mjs --init" and fill in ${cfg.configPath}, or pass --base-url and --model.`,
     );
   }
 

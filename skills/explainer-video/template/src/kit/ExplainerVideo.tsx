@@ -15,7 +15,7 @@ import type {
 } from './types';
 import { WordCaptions } from './WordCaptions';
 
-interface VideoExplainerProps extends ExplainerProps {
+interface ExplainerVideoProps extends ExplainerProps {
   World: WorldComponent;
 }
 
@@ -51,7 +51,7 @@ function buildFallbackBeats(
   }));
 }
 
-export const VideoExplainer: React.FC<VideoExplainerProps> = ({
+export const ExplainerVideo: React.FC<ExplainerVideoProps> = ({
   manifest,
   captions,
   audioFile,
@@ -103,3 +103,5 @@ export const VideoExplainer: React.FC<VideoExplainerProps> = ({
     </AbsoluteFill>
   );
 };
+
+export const VideoExplainer = ExplainerVideo;

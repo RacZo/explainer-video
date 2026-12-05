@@ -1,4 +1,4 @@
-# Video Explainer (`video-explainer`)
+# Explainer Video (`explainer-video`)
 
 An open-source AI Agent Skill that turns any topic, article, or concept into a polished ~30-second explainer video with **bespoke React + Three.js motion graphics**, **free local Kokoro TTS narration**, **synthesized zero-license SFX**, and **word-synced captions**.
 
@@ -12,8 +12,8 @@ An open-source AI Agent Skill that turns any topic, article, or concept into a p
   5. **Final Editor Cut & Director Vision QA (1 Pass Default)**: The **Editor** refines cross-scene camera sweeps/transitions, `render_video.mjs` renders `0.5×` scene (`scene-*.png`) and boundary transition stills (`transition-*.png`), and the **Director** inspects them visually with bounded reasoning (`reasoningBudgetTokens`) to dispatch targeted Animator/Editor fixes (plus `thinking=false` `tsc`/runtime self-healing) before `1080p` MP4 export.
 - **Model Parity & Fast Reasoning Budgets**:
   - **Local Studio Mode (`local-autonomous`)**: Defaults to `reasoningBudgetTokens: 1500` (~25% of uncapped reasoning), `maxWriterDirectorRounds: 1`, `maxPolishAttempts: 1` (configurable up to `2+`), and `maxFixAttempts: 3`.
-  - **Harness Studio Mode (`harness`: Gemini, Claude, Codex)**: Runs the exact same scaffold-first multi-agent stages and artifact contract in [SKILL.md](./skills/video-explainer/SKILL.md), using real subagents when supported by the harness (with graceful sequential role fallback) and the same `1`-pass Vision QA default cap.
-- **10 Selectable Explainer Styles**: Choose from `kurzgesagt-3d` (default), `2.5d-parallax`, `isometric`, `motion-graphics`, `2d-storytelling`, `whiteboard`, `kinetic-typography`, `comic-book`, `claymation-stopmotion`, or `mixed-media-collage` (see [styles.md](./skills/video-explainer/references/styles.md)).
+  - **Harness Studio Mode (`harness`: Gemini, Claude, Codex)**: Runs the exact same scaffold-first multi-agent stages and artifact contract in [SKILL.md](./skills/explainer-video/SKILL.md), using real subagents when supported by the harness (with graceful sequential role fallback) and the same `1`-pass Vision QA default cap.
+- **10 Selectable Explainer Styles**: Choose from `kurzgesagt-3d` (default), `2.5d-parallax`, `isometric`, `motion-graphics`, `2d-storytelling`, `whiteboard`, `kinetic-typography`, `comic-book`, `claymation-stopmotion`, or `mixed-media-collage` (see [styles.md](./skills/explainer-video/references/styles.md)).
 
 ### Multi-Agent Studio Workflow
 
@@ -78,25 +78,25 @@ All three sample videos below were generated from the exact same prompt using th
 
 ## Model Configuration (File-Based Local Config vs. Harness)
 
-Instead of pasting endpoint URLs or API keys into chat, the skill uses a gitignored local config file `.video-explainer.json` (modeled on [model-config.example.json](./skills/video-explainer/model-config.example.json)). On initial setup in an agent harness, the skill runs `--init` and gives you a clickable link to open `.video-explainer.json` in your editor—no secrets ever enter chat history.
+Instead of pasting endpoint URLs or API keys into chat, the skill uses a gitignored local config file `.explainer-video.json` (modeled on [model-config.example.json](./skills/explainer-video/model-config.example.json)). On initial setup in an agent harness, the skill runs `--init` and gives you a clickable link to open `.explainer-video.json` in your editor—no secrets ever enter chat history.
 
 If you don't configure a local model (or run `--reset`), the skill seamlessly uses whichever model is already active in your harness (Gemini, Claude, Codex, etc.).
 
 ```bash
-# 1. Create .video-explainer.json in the project root (gitignored, 0600 permissions)
-node skills/video-explainer/scripts/configure_model.mjs --init
+# 1. Create .explainer-video.json in the project root (gitignored, 0600 permissions)
+node skills/explainer-video/scripts/configure_model.mjs --init
 
-# Or create a shared global config in ~/.config/video-explainer/config.json across repos
-node skills/video-explainer/scripts/configure_model.mjs --init --global
+# Or create a shared global config in ~/.config/explainer-video/config.json across repos
+node skills/explainer-video/scripts/configure_model.mjs --init --global
 
 # 2. Edit the generated JSON file in your editor to set baseUrl, model, apiKey, and boolean flags
 # 3. Verify the configured endpoint, inspect masked config, or switch back to harness
-node skills/video-explainer/scripts/configure_model.mjs --show
-node skills/video-explainer/scripts/configure_model.mjs --test
-node skills/video-explainer/scripts/configure_model.mjs --reset
+node skills/explainer-video/scripts/configure_model.mjs --show
+node skills/explainer-video/scripts/configure_model.mjs --test
+node skills/explainer-video/scripts/configure_model.mjs --reset
 ```
 
-### `.video-explainer.json` Schema & Capability Flags
+### `.explainer-video.json` Schema & Capability Flags
 
 ```json
 {
@@ -136,8 +136,8 @@ node skills/video-explainer/scripts/configure_model.mjs --reset
 | `maxFixAttempts` | `3` | Maximum TypeScript/runtime self-heal retries per check on the local model. |
 | `maxPolishAttempts` | `1` | Maximum Director QA review/revision iterations (default `1` for parity across Local and Harness modes; set `2+` for extra polish passes or `0` to skip). |
 
-- **Discovery order**: `--config <path>` / `VIDEO_EXPLAINER_CONFIG` → `./.video-explainer.json` → `~/.config/video-explainer/config.json` → harness default (`--reset` switches `provider` to `harness`).
-- **Environment variable overrides**: `VIDEO_EXPLAINER_CONFIG`, `VIDEO_EXPLAINER_PROVIDER`, `VIDEO_EXPLAINER_BASE_URL`, `VIDEO_EXPLAINER_MODEL`, `VIDEO_EXPLAINER_API_KEY`, `VIDEO_EXPLAINER_ENABLE_WRITER_AGENT`, `VIDEO_EXPLAINER_MAX_WRITER_DIRECTOR_ROUNDS`, `VIDEO_EXPLAINER_ENABLE_MULTI_AGENT_SWARM`, `VIDEO_EXPLAINER_ANIMATOR_CONCURRENCY`, `VIDEO_EXPLAINER_REASONING_BUDGET_TOKENS`, `VIDEO_EXPLAINER_ENABLE_VISION`, `VIDEO_EXPLAINER_ENABLE_THINKING`, `VIDEO_EXPLAINER_ENABLE_VISION_THINKING`, `VIDEO_EXPLAINER_ENABLE_LOCAL_SELF_HEAL`, `VIDEO_EXPLAINER_ENABLE_POLISH_PASS`, `VIDEO_EXPLAINER_VERBOSE_LOGS`, `VIDEO_EXPLAINER_MAX_FIX_ATTEMPTS`, and `VIDEO_EXPLAINER_MAX_POLISH_ATTEMPTS`.
+- **Discovery order**: `--config <path>` / `EXPLAINER_VIDEO_CONFIG` (`VIDEO_EXPLAINER_CONFIG` legacy fallback) → `./.explainer-video.json` (or `.video-explainer.json` legacy fallback) → `~/.config/explainer-video/config.json` (or `~/.config/video-explainer/config.json` legacy fallback) → harness default (`--reset` switches `provider` to `harness`).
+- **Environment variable overrides**: `EXPLAINER_VIDEO_CONFIG`, `EXPLAINER_VIDEO_PROVIDER`, `EXPLAINER_VIDEO_BASE_URL`, `EXPLAINER_VIDEO_MODEL`, `EXPLAINER_VIDEO_API_KEY`, `EXPLAINER_VIDEO_ENABLE_WRITER_AGENT`, `EXPLAINER_VIDEO_MAX_WRITER_DIRECTOR_ROUNDS`, `EXPLAINER_VIDEO_ENABLE_MULTI_AGENT_SWARM`, `EXPLAINER_VIDEO_ANIMATOR_CONCURRENCY`, `EXPLAINER_VIDEO_REASONING_BUDGET_TOKENS`, `EXPLAINER_VIDEO_ENABLE_VISION`, `EXPLAINER_VIDEO_ENABLE_THINKING`, `EXPLAINER_VIDEO_ENABLE_VISION_THINKING`, `EXPLAINER_VIDEO_ENABLE_LOCAL_SELF_HEAL`, `EXPLAINER_VIDEO_ENABLE_POLISH_PASS`, `EXPLAINER_VIDEO_VERBOSE_LOGS`, `EXPLAINER_VIDEO_MAX_FIX_ATTEMPTS`, and `EXPLAINER_VIDEO_MAX_POLISH_ATTEMPTS` (legacy `VIDEO_EXPLAINER_*` names also remain supported).
 
 ### Common Local Server Presets
 
@@ -150,17 +150,17 @@ node skills/video-explainer/scripts/configure_model.mjs --reset
 
 ### Autonomous Local Pipeline Usage
 
-Once `.video-explainer.json` is saved, run the full studio pipeline with one command:
+Once `.explainer-video.json` is saved, run the full studio pipeline with one command:
 
 ```bash
 # New video (Writer <-> Director -> Kokoro TTS -> Deterministic Scaffold -> Early Editor -> Animator Swarm -> Final Editor -> Director Vision QA -> 1080p MP4)
-node skills/video-explainer/scripts/run_local_pipeline.mjs \
+node skills/explainer-video/scripts/run_local_pipeline.mjs \
   --topic "How solar panels work" \
   --style kurzgesagt-3d \
   --format 16:9
 
 # Revise an existing project using only the local model
-node skills/video-explainer/scripts/run_local_pipeline.mjs \
+node skills/explainer-video/scripts/run_local_pipeline.mjs \
   --project videos/how-solar-panels-work \
   --feedback "Brighten the sky contrast and enlarge the electron flow arrows"
 ```
@@ -177,14 +177,14 @@ Useful flags: `--skip-polish`, `--stills-only`, `--single-agent`, `--verbose`, `
 ### 1. Install Remotion Template Dependencies
 
 ```bash
-cd skills/video-explainer/template
+cd skills/explainer-video/template
 npm install
 ```
 
 ### 2. Generate Local Kokoro Narration, SFX & Captions
 
 ```bash
-uv run skills/video-explainer/scripts/generate_narration.py \
+uv run skills/explainer-video/scripts/generate_narration.py \
   --manifest videos/<slug>/manifest.json \
   --out-dir videos/<slug>
 ```
@@ -192,7 +192,7 @@ uv run skills/video-explainer/scripts/generate_narration.py \
 ### 3. Generate Deterministic Scaffold (`index.ts`, `World.tsx`, `props.tsx`, `scenes/`)
 
 ```bash
-node skills/video-explainer/scripts/scaffold_project.mjs \
+node skills/explainer-video/scripts/scaffold_project.mjs \
   --project videos/<slug> \
   --force
 ```
@@ -201,17 +201,17 @@ node skills/video-explainer/scripts/scaffold_project.mjs \
 
 ```bash
 # Typecheck only (used by local self-healing loop)
-node skills/video-explainer/scripts/render_video.mjs \
+node skills/explainer-video/scripts/render_video.mjs \
   --project videos/<slug> \
   --typecheck-only
 
 # Typecheck + render 0.5x scene & transition QA stills (compact output)
-node skills/video-explainer/scripts/render_video.mjs \
+node skills/explainer-video/scripts/render_video.mjs \
   --project videos/<slug> \
   --stills-only
 
 # Render full 16:9 1080p MP4
-node skills/video-explainer/scripts/render_video.mjs \
+node skills/explainer-video/scripts/render_video.mjs \
   --project videos/<slug>
 ```
 
@@ -225,9 +225,9 @@ Optional flags:
 
 This repository uses the portable Agent Skills format (`SKILL.md`, `scripts/`, `references/`, `template/`):
 
-- **Antigravity / Codex / `.agents` discovery**: Symlink or copy `skills/video-explainer` into `.agents/skills/video-explainer` (already linked in this repo) or `~/.gemini/config/skills/video-explainer`.
-- **Claude Code**: Symlink or copy `skills/video-explainer` into `.claude/skills/video-explainer` or `~/.claude/skills/video-explainer`.
-- **Skills CLI**: `npx skills add <your-repo-url> --skill video-explainer`
+- **Antigravity / Codex / `.agents` discovery**: Symlink or copy `skills/explainer-video` into `.agents/skills/explainer-video` (already linked in this repo) or `~/.gemini/config/skills/explainer-video`.
+- **Claude Code**: Symlink or copy `skills/explainer-video` into `.claude/skills/explainer-video` or `~/.claude/skills/explainer-video`.
+- **Skills CLI**: `npx skills add <your-repo-url> --skill explainer-video`
 
 ## License
 

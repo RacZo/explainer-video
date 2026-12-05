@@ -88,7 +88,7 @@ def align_words_whisper(audio_path: Path) -> list[dict[str, Any]]:
     except ImportError as exc:
         raise RuntimeError(
             "faster-whisper is not installed. Run with: "
-            "uv run --with faster-whisper skills/video-explainer/scripts/generate_narration.py --align whisper ..."
+            "uv run --with faster-whisper skills/explainer-video/scripts/generate_narration.py --align whisper ..."
         ) from exc
 
     model = WhisperModel("base.en", device="cpu", compute_type="int8")
@@ -109,19 +109,20 @@ def align_words_whisper(audio_path: Path) -> list[dict[str, Any]]:
 
 
 def resolve_cached_or_download(url: str, filename: str, cache_dir: Path) -> Path:
-    """Reuse legacy video-slater cache if present, else download atomically."""
+    """Reuse legacy video-explainer or video-slater cache if present, else download atomically."""
     dest = cache_dir / filename
     if dest.exists() and dest.stat().st_size > 0:
         return dest
 
-    legacy_dest = Path.home() / ".cache" / "video-slater" / "kokoro" / filename
-    if legacy_dest.exists() and legacy_dest.stat().st_size > 0:
-        return legacy_dest
+    for legacy_dir in ("video-explainer", "video-slater"):
+        legacy_dest = Path.home() / ".cache" / legacy_dir / "kokoro" / filename
+        if legacy_dest.exists() and legacy_dest.stat().st_size > 0:
+            return legacy_dest
 
     dest.parent.mkdir(parents=True, exist_ok=True)
     tmp_path = dest.with_suffix(dest.suffix + ".tmp")
     print(f"Downloading {filename} to {dest}...", file=sys.stderr)
-    req = urllib.request.Request(url, headers={"User-Agent": "video-explainer/1.0"})
+    req = urllib.request.Request(url, headers={"User-Agent": "explainer-video/1.0"})
     try:
         with urllib.request.urlopen(req, timeout=300) as resp, tmp_path.open("wb") as out:
             while True:
@@ -329,7 +330,7 @@ def synthesize_scene_gemini(text: str, voice: str) -> tuple[np.ndarray, int]:
 
 def main() -> int:
     parser = argparse.ArgumentParser(
-        description="Generate Video Explainer narration audio, SFX, and word-level captions."
+        description="Generate Explainer Video narration audio, SFX, and word-level captions."
     )
     parser.add_argument("--manifest", help="Path to manifest.json")
     parser.add_argument("--storyboard", help="Alias for --manifest")
@@ -362,7 +363,7 @@ def main() -> int:
     )
     parser.add_argument(
         "--cache-dir",
-        default=str(Path.home() / ".cache" / "video-explainer" / "kokoro"),
+        default=str(Path.home() / ".cache" / "explainer-video" / "kokoro"),
         help="Model cache directory for Kokoro ONNX files",
     )
     args = parser.parse_args()

@@ -1,7 +1,7 @@
 import React from 'react';
 import { Composition, type CalculateMetadataFunction } from 'remotion';
 import type { ExplainerProps, VideoManifest, WorldComponent } from './types';
-import { VideoExplainer } from './VideoExplainer';
+import { ExplainerVideo } from './ExplainerVideo';
 
 const FPS = 30;
 const FALLBACK_DURATION_FRAMES = 900;
@@ -31,7 +31,7 @@ export function createRemotionRoot({
   defaultManifest,
 }: CreateRootOptions): React.FC {
   const BoundExplainer: React.FC<ExplainerProps> = (props) => (
-    <VideoExplainer {...props} World={World} />
+    <ExplainerVideo {...props} World={World} />
   );
 
   const defaultProps: ExplainerProps = {

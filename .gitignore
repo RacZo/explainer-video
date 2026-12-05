@@ -1,6 +1,7 @@
 # Secrets & local model configuration
 .env
 .env.*
+.explainer-video.json
 .video-explainer.json
 
 # Dependencies & Python environments
@@ -26,6 +27,6 @@ build/
 videos/
 
 # Temporary Remotion runner staging files
-skills/video-explainer/template/src/.active-video/
-skills/video-explainer/template/src/entry-active.ts
-skills/video-explainer/template/public/active-*
+skills/explainer-video/template/src/.active-video/
+skills/explainer-video/template/src/entry-active.ts
+skills/explainer-video/template/public/active-*

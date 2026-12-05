@@ -5,9 +5,16 @@ import path from 'node:path';
 import readline from 'node:readline/promises';
 import { fileURLToPath } from 'node:url';
 
-export const LOCAL_CONFIG_FILENAME = '.video-explainer.json';
-export const GLOBAL_CONFIG_DIR = path.join(os.homedir(), '.config', 'video-explainer');
+export const LOCAL_CONFIG_FILENAME = '.explainer-video.json';
+export const LEGACY_LOCAL_CONFIG_FILENAME = '.video-explainer.json';
+export const GLOBAL_CONFIG_DIR = path.join(os.homedir(), '.config', 'explainer-video');
 export const GLOBAL_CONFIG_PATH = path.join(GLOBAL_CONFIG_DIR, 'config.json');
+export const LEGACY_GLOBAL_CONFIG_PATH = path.join(
+  os.homedir(),
+  '.config',
+  'video-explainer',
+  'config.json',
+);
 export const CONFIG_DIR = GLOBAL_CONFIG_DIR;
 export const CONFIG_PATH = GLOBAL_CONFIG_PATH;
 export const TEMPLATE_CONFIG_PATH = path.resolve(
@@ -40,7 +47,10 @@ export function maskApiKey(key) {
 }
 
 export function resolveConfigPath(explicitPath) {
-  const fromArgOrEnv = explicitPath || process.env.VIDEO_EXPLAINER_CONFIG;
+  const fromArgOrEnv =
+    explicitPath ||
+    process.env.EXPLAINER_VIDEO_CONFIG ||
+    process.env.VIDEO_EXPLAINER_CONFIG;
   if (fromArgOrEnv) {
     const resolved = path.resolve(fromArgOrEnv);
     return { path: resolved, exists: fs.existsSync(resolved) };
@@ -51,8 +61,17 @@ export function resolveConfigPath(explicitPath) {
     return { path: localPath, exists: true };
   }
 
+  const legacyLocalPath = path.resolve(process.cwd(), LEGACY_LOCAL_CONFIG_FILENAME);
+  if (fs.existsSync(legacyLocalPath)) {
+    return { path: legacyLocalPath, exists: true };
+  }
+
   if (fs.existsSync(GLOBAL_CONFIG_PATH)) {
     return { path: GLOBAL_CONFIG_PATH, exists: true };
+  }
+
+  if (fs.existsSync(LEGACY_GLOBAL_CONFIG_PATH)) {
+    return { path: LEGACY_GLOBAL_CONFIG_PATH, exists: true };
   }
 
   return { path: localPath, exists: false };
@@ -97,6 +116,7 @@ export function loadModelConfig(overrides = {}) {
   const provider =
     normalizeProvider(
       overrides.provider ||
+        process.env.EXPLAINER_VIDEO_PROVIDER ||
         process.env.VIDEO_EXPLAINER_PROVIDER ||
         stored.provider ||
         'harness',
@@ -110,30 +130,35 @@ export function loadModelConfig(overrides = {}) {
 
   const baseUrl = normalizeBaseUrl(
     overrides.baseUrl ||
+      process.env.EXPLAINER_VIDEO_BASE_URL ||
       process.env.VIDEO_EXPLAINER_BASE_URL ||
       stored.baseUrl ||
       '',
   );
   const model = (
     overrides.model ||
+    process.env.EXPLAINER_VIDEO_MODEL ||
     process.env.VIDEO_EXPLAINER_MODEL ||
     stored.model ||
     ''
   ).trim();
   const apiKey =
     overrides.apiKey ||
+    process.env.EXPLAINER_VIDEO_API_KEY ||
     process.env.VIDEO_EXPLAINER_API_KEY ||
     stored.apiKey ||
     '';
 
   const enableWriterAgent = parseBool(
     overrides.enableWriterAgent ??
+      process.env.EXPLAINER_VIDEO_ENABLE_WRITER_AGENT ??
       process.env.VIDEO_EXPLAINER_ENABLE_WRITER_AGENT ??
       stored.enableWriterAgent,
     true,
   );
   const maxWriterDirectorRounds = parseIntMin(
     overrides.maxWriterDirectorRounds ??
+      process.env.EXPLAINER_VIDEO_MAX_WRITER_DIRECTOR_ROUNDS ??
       process.env.VIDEO_EXPLAINER_MAX_WRITER_DIRECTOR_ROUNDS ??
       stored.maxWriterDirectorRounds,
     1,
@@ -141,12 +166,14 @@ export function loadModelConfig(overrides = {}) {
   );
   const enableMultiAgentSwarm = parseBool(
     overrides.enableMultiAgentSwarm ??
+      process.env.EXPLAINER_VIDEO_ENABLE_MULTI_AGENT_SWARM ??
       process.env.VIDEO_EXPLAINER_ENABLE_MULTI_AGENT_SWARM ??
       stored.enableMultiAgentSwarm,
     true,
   );
   const animatorConcurrency = parseIntMin(
     overrides.animatorConcurrency ??
+      process.env.EXPLAINER_VIDEO_ANIMATOR_CONCURRENCY ??
       process.env.VIDEO_EXPLAINER_ANIMATOR_CONCURRENCY ??
       stored.animatorConcurrency,
     2,
@@ -154,6 +181,7 @@ export function loadModelConfig(overrides = {}) {
   );
   const reasoningBudgetTokens = parseIntMin(
     overrides.reasoningBudgetTokens ??
+      process.env.EXPLAINER_VIDEO_REASONING_BUDGET_TOKENS ??
       process.env.VIDEO_EXPLAINER_REASONING_BUDGET_TOKENS ??
       stored.reasoningBudgetTokens,
     1500,
@@ -162,6 +190,8 @@ export function loadModelConfig(overrides = {}) {
   const enableVision = parseBool(
     overrides.enableVision ??
       overrides.vision ??
+      process.env.EXPLAINER_VIDEO_ENABLE_VISION ??
+      process.env.EXPLAINER_VIDEO_VISION ??
       process.env.VIDEO_EXPLAINER_ENABLE_VISION ??
       process.env.VIDEO_EXPLAINER_VISION ??
       stored.enableVision ??
@@ -170,36 +200,42 @@ export function loadModelConfig(overrides = {}) {
   );
   const enableThinking = parseBool(
     overrides.enableThinking ??
+      process.env.EXPLAINER_VIDEO_ENABLE_THINKING ??
       process.env.VIDEO_EXPLAINER_ENABLE_THINKING ??
       stored.enableThinking,
     true,
   );
   const enableVisionThinking = parseBool(
     overrides.enableVisionThinking ??
+      process.env.EXPLAINER_VIDEO_ENABLE_VISION_THINKING ??
       process.env.VIDEO_EXPLAINER_ENABLE_VISION_THINKING ??
       stored.enableVisionThinking,
     true,
   );
   const enableLocalSelfHeal = parseBool(
     overrides.enableLocalSelfHeal ??
+      process.env.EXPLAINER_VIDEO_ENABLE_LOCAL_SELF_HEAL ??
       process.env.VIDEO_EXPLAINER_ENABLE_LOCAL_SELF_HEAL ??
       stored.enableLocalSelfHeal,
     true,
   );
   const enablePolishPass = parseBool(
     overrides.enablePolishPass ??
+      process.env.EXPLAINER_VIDEO_ENABLE_POLISH_PASS ??
       process.env.VIDEO_EXPLAINER_ENABLE_POLISH_PASS ??
       stored.enablePolishPass,
     true,
   );
   const verboseLogs = parseBool(
     overrides.verboseLogs ??
+      process.env.EXPLAINER_VIDEO_VERBOSE_LOGS ??
       process.env.VIDEO_EXPLAINER_VERBOSE_LOGS ??
       stored.verboseLogs,
     true,
   );
   const maxFixAttempts = parseIntMin(
     overrides.maxFixAttempts ??
+      process.env.EXPLAINER_VIDEO_MAX_FIX_ATTEMPTS ??
       process.env.VIDEO_EXPLAINER_MAX_FIX_ATTEMPTS ??
       stored.maxFixAttempts,
     3,
@@ -207,6 +243,7 @@ export function loadModelConfig(overrides = {}) {
   );
   const maxPolishAttempts = parseIntMin(
     overrides.maxPolishAttempts ??
+      process.env.EXPLAINER_VIDEO_MAX_POLISH_ATTEMPTS ??
       process.env.VIDEO_EXPLAINER_MAX_POLISH_ATTEMPTS ??
       stored.maxPolishAttempts,
     1,
@@ -418,7 +455,7 @@ async function runInteractiveWizard(targetPath) {
     output: process.stdout,
   });
   try {
-    console.log('Video Explainer — Model Backend Configuration\n');
+    console.log('Explainer Video — Model Backend Configuration\n');
     console.log('1) Integrated harness model (Gemini, Claude, Codex, etc.) [default]');
     console.log('2) Locally hosted OpenAI-API-compatible model (Ollama, LM Studio, vLLM, llama.cpp)');
     const choice = (await rl.question('\nChoose provider [1/2] (default 1): ')).trim();

@@ -3,7 +3,7 @@ export { IconBadge } from './IconBadge';
 export { KineticLabel } from './KineticLabel';
 export { KurzgesagtMaterial, type KurzgesagtMaterialProps } from './materials';
 export { OrganicWaveSurface, type OrganicWaveSurfaceProps } from './OrganicWaveSurface';
-export { VideoExplainer } from './VideoExplainer';
+export { ExplainerVideo, VideoExplainer } from './ExplainerVideo';
 export { WordCaptions } from './WordCaptions';
 export { WorldCanvas } from './WorldCanvas';
 export {

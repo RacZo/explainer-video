@@ -292,12 +292,12 @@ export async function callLocalModel({
 }) {
   if (cfg.provider !== 'openai-api-compatible') {
     throw new Error(
-      `Configured provider is "${cfg.provider}". Set provider to "openai-api-compatible" in ${cfg.configPath || '.video-explainer.json'}.`,
+      `Configured provider is "${cfg.provider}". Set provider to "openai-api-compatible" in ${cfg.configPath || '.explainer-video.json'}.`,
     );
   }
   if (!cfg.baseUrl || !cfg.model || String(cfg.model).startsWith('YOUR_')) {
     throw new Error(
-      `Local model configuration is incomplete in ${cfg.configPath || '.video-explainer.json'}. Open it and set "baseUrl", "model", and "apiKey".`,
+      `Local model configuration is incomplete in ${cfg.configPath || '.explainer-video.json'}. Open it and set "baseUrl", "model", and "apiKey".`,
     );
   }
 
