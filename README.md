@@ -69,12 +69,41 @@ All three sample videos below were generated from the exact same prompt using th
 | **2. Claude** (`harness`)<br />**Video:** [`french-omelette-claude.mp4`](./sample-videos/french-omelette-claude.mp4)<br />**Specs:** `27.73s` · `7.7 MB` · —<br />**Pipeline:** Unified Scaffold-First Multi-Agent Studio — `6` beats (`84` words), Writer ↔ Director alignment, Early Editor `props.tsx`, `6`-scene Animator swarm (`Scene1..6.tsx`), Final Editor `World.tsx`, `11` QA stills (`6` scenes + `5` transitions) | <a href="./sample-videos/french-omelette-claude.mp4"><img src="./sample-videos/french-omelette-claude-last-frame.png" width="880" alt="Claude final frame" /></a> |
 | **3. Local Qwen 3.8 27B** (`local-autonomous`)<br />**Video:** [`french-omelette-local-qwen.mp4`](./sample-videos/french-omelette-local-qwen.mp4)<br />**Specs:** `26.40s` · `5.6 MB` · ~23 min<br />**Pipeline:** Unified Scaffold-First Multi-Agent Studio — `5` beats (`75` words), Writer ↔ Director alignment, Early Editor `props.tsx`, `5`-scene Animator swarm (`Scene1..5.tsx`), Final Editor `World.tsx`, `9` QA stills (`5` scenes + `4` transitions), plus `1` Director Vision QA + targeted Animator/Editor revision pass | <a href="./sample-videos/french-omelette-local-qwen.mp4"><img src="./sample-videos/french-omelette-local-qwen-last-frame.png" width="880" alt="Local Qwen 3.8 27B final frame" /></a> |
 
-> **Fair Comparison Note:** All three sample videos run the exact same **Scaffold-First Multi-Agent Studio** contract (`Writer ↔ Director → Kokoro TTS → scaffold_project.mjs → Early Editor props.tsx → Parallel Animator Swarm → Final Editor Cut → Director Vision QA`). The **Local Qwen 3.8 27B** run completed autonomously end-to-end in ~23 minutes (`19:48Z`–`20:11Z`), including 1 full Director Vision QA pass that caught rotated pan/bowl torus rims and dispatched targeted Animator (`Scene2`, `Scene3`, `Scene5`) + Editor fixes before exporting `french-omelette-local-qwen.mp4`. *(Claude was generated across resumed sessions and exported in final pass, so total wall-clock time is omitted.)*
+> **Fair Comparison Note:** All three sample videos are **end-to-end autonomous runs** using the exact same **Scaffold-First Multi-Agent Studio** contract (`Writer ↔ Director → Kokoro TTS → scaffold_project.mjs → Early Editor props.tsx → Parallel Animator Swarm → Final Editor Cut → Director Vision QA`). Because each model's Writer Agent authored its own script (`6` beats / `79` words for Gemini, `6` beats / `84` words for Claude, and `5` beats / `75` words for Local Qwen), these samples compare full-studio autonomy (copywriting + visual direction + 3D animation). To isolate visual direction & animation quality on identical narration and audio timings, pass `--script <file>` or `--manifest <file>`.
+>
+> The **Local Qwen 3.8 27B** run completed autonomously end-to-end in ~23 minutes (`19:48Z`–`20:11Z`), including 1 full Director Vision QA pass that caught rotated pan/bowl torus rims and dispatched targeted Animator (`Scene2`, `Scene3`, `Scene5`) + Editor fixes before exporting `french-omelette-local-qwen.mp4`. *(Claude was generated across resumed sessions and exported in final pass, so total wall-clock time is omitted.)*
 
 > **Tip on Open-Source Vision Models for Local Studio Mode:** Because the **Director Vision QA** and targeted **Animator/Editor revision** stages rely heavily on inspecting rendered `0.5×` 3D stills for spatial grounding, camera framing, and object overlap while generating React/Three.js code, open-source models specifically tuned for **vision-language (multimodal) reasoning** can produce noticeably stronger visual QA and geometry fixes than general-purpose checkpoints. Top open-weight vision models to try on Hugging Face include:
 > 1. **[Qwen/Qwen2.5-VL-72B-Instruct](https://huggingface.co/Qwen/Qwen2.5-VL-72B-Instruct)** — High-accuracy spatial/temporal visual reasoning, dynamic resolution, and strong structured output/coding support (widely supported in vLLM, Ollama, and llama.cpp).
 > 2. **[OpenGVLab/InternVL3-78B](https://huggingface.co/OpenGVLab/InternVL3-78B)** — Native multimodal pretraining with fine-grained spatial localization, object counting, and high-resolution image tiling ideal for catching 3D clipping or floating artifacts.
 > 3. **[google/gemma-3-27b-it](https://huggingface.co/google/gemma-3-27b-it)** — Compact workstation-friendly 27B multimodal model with a 128K context window and strong visual-linguistic instruction adherence.
+
+## Providing Your Own Script (Verbatim Script & Locked Manifest Mode)
+
+By default, the **Writer Agent** drafts the narration automatically from a short topic so you don't have to write copy. When you already have exact voiceover copy—or want multiple models to direct and animate the **exact same narrative**—you can provide your own script instead:
+
+- **In Harness Mode (Gemini, Claude, Codex)**: Paste the script directly in your prompt (e.g., *"Run `explainer-video` with this exact script: ..."*). The skill segments your paragraphs or sentences **verbatim** into `manifest.json` (`verifyVerbatimSegments` checks every word so nothing is rewritten, added, or dropped), generates Kokoro TTS + word-synced captions, and runs the full **Director → Deterministic Scaffold → Early Editor (`props.tsx`) → Animator Swarm → Final Editor → Director Vision QA** pipeline around your locked beats.
+- **In Local Studio Mode (`run_local_pipeline.mjs`)**: Pass `--script path/to/script.txt` (with an automatic verbatim guard + deterministic splitter fallback), or pass `--manifest path/to/manifest.json` to skip the Writer completely and automatically reuse sibling `narration.wav` + `captions.json` for millisecond-identical cross-model benchmarks (`--regenerate-audio` forces fresh TTS).
+
+### Example User-Provided Script (`81` words, `6` beats)
+
+```text
+A true French omelette is pale, glossy, and custardy inside—never browned.
+
+Crack three cold eggs with a pinch of salt and whisk until completely smooth.
+
+Melt a generous knob of butter in a skillet over gentle medium-low heat.
+
+Pour in the eggs, shaking the pan while stirring rapidly to build tiny curds.
+
+Pull it off the heat while the center stays wet and smooth it flat.
+
+Roll it seam-side down onto a warm plate, brush with butter, and scatter chives.
+```
+
+| Model & Run Details | Final Frame |
+| :--- | :--- |
+| **Gemini — Verbatim User Script** (`harness`)<br />**Video:** [`french-omelette-gemini-script.mp4`](./sample-videos/french-omelette-gemini-script.mp4)<br />**Specs:** `26.69s` · `8.2 MB` · `motion-graphics` (`editorial-warm`)<br />**Pipeline:** Verbatim Script Lock (`81/81` exact words across `6` beats, zero Writer rewriting) → Kokoro TTS → Director `storyboard.json` (`5` `Y = 0` station anchors, `8` shared props) → Early Editor `props.tsx` → `6`-scene Animator swarm (`Scene1..6.tsx`) → Final Editor `World.tsx` → `1` Director Vision QA polish pass (`11` QA stills) | <a href="./sample-videos/french-omelette-gemini-script.mp4"><img src="./sample-videos/french-omelette-gemini-script-last-frame.png" width="880" alt="Gemini verbatim script final frame" /></a> |
 
 ## Model Configuration (File-Based Local Config vs. Harness)
 
@@ -153,11 +182,22 @@ node skills/explainer-video/scripts/configure_model.mjs --reset
 Once `.explainer-video.json` is saved, run the full studio pipeline with one command:
 
 ```bash
-# New video (Writer <-> Director -> Kokoro TTS -> Deterministic Scaffold -> Early Editor -> Animator Swarm -> Final Editor -> Director Vision QA -> 1080p MP4)
+# New video from topic (Writer <-> Director -> Kokoro TTS -> Deterministic Scaffold -> Early Editor -> Animator Swarm -> Final Editor -> Director Vision QA -> 1080p MP4)
 node skills/explainer-video/scripts/run_local_pipeline.mjs \
   --topic "How solar panels work" \
   --style kurzgesagt-3d \
   --format 16:9
+
+# New video from a plain-text script (locks exact words verbatim, auto-segments into 4-7 beats)
+node skills/explainer-video/scripts/run_local_pipeline.mjs \
+  --script path/to/script.txt \
+  --style kurzgesagt-3d \
+  --format 16:9
+
+# New video from a locked manifest.json (skips Writer, reuses sibling narration.wav & captions.json if present)
+node skills/explainer-video/scripts/run_local_pipeline.mjs \
+  --manifest videos/french-omelette-gemini/manifest.json \
+  --slug french-omelette-benchmark-qwen
 
 # Revise an existing project using only the local model
 node skills/explainer-video/scripts/run_local_pipeline.mjs \
@@ -165,7 +205,7 @@ node skills/explainer-video/scripts/run_local_pipeline.mjs \
   --feedback "Brighten the sky contrast and enlarge the electron flow arrows"
 ```
 
-Useful flags: `--skip-polish`, `--stills-only`, `--single-agent`, `--verbose`, `--quiet`, `--config <path>`, `--dry-run`.
+Useful flags: `--script <file>`, `--manifest <file>`, `--regenerate-audio`, `--skip-polish`, `--stills-only`, `--single-agent`, `--verbose`, `--quiet`, `--config <path>`, `--dry-run`.
 
 ## Prerequisites
 

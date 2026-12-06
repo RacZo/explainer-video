@@ -164,6 +164,310 @@ async function callWithVisionFallback({
   return { ...res, visionUsed: false, visionFallback: false };
 }
 
+const VALID_THEMES = new Set([
+  'kurzgesagt-cosmos',
+  'kurzgesagt-daylight',
+  'kurzgesagt-sunset',
+  'midnight-neon',
+  'editorial-warm',
+  'blueprint-tech',
+  'emerald-studio',
+]);
+
+export function normalizeWordsForVerbatimCheck(text) {
+  if (typeof text !== 'string') {
+    return [];
+  }
+  const cleaned = text
+    .replace(/\r\n?/g, '\n')
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+    .replace(/^\s{0,3}(?:#{1,6}\s+|[-*+]\s+|\d+[.)]\s+)/gm, '')
+    .replace(/[\u2018\u2019]/g, "'")
+    .replace(/[\u201C\u201D]/g, '"')
+    .replace(/[\u2013\u2014]|--/g, ' ')
+    .replace(/[*_`~]+/g, '')
+    .toLowerCase();
+
+  return cleaned
+    .split(/\s+/)
+    .map((tok) =>
+      tok
+        .replace(/^[^a-z0-9]+|[^a-z0-9]+$/g, '')
+        .replace(/[^a-z0-9'-]/g, '')
+        .replace(/^['-]+|['-]+$/g, ''),
+    )
+    .filter(Boolean);
+}
+
+export function verifyVerbatimSegments(sourceText, scenes) {
+  const expectedWords = normalizeWordsForVerbatimCheck(sourceText);
+  if (!Array.isArray(scenes) || scenes.length === 0) {
+    return {
+      ok: false,
+      expectedCount: expectedWords.length,
+      actualCount: 0,
+    };
+  }
+  const hasEmptyScene = scenes.some(
+    (s) => !s || typeof s.narration !== 'string' || normalizeWordsForVerbatimCheck(s.narration).length === 0,
+  );
+  const actualWords = normalizeWordsForVerbatimCheck(
+    scenes.map((s) => (s && typeof s.narration === 'string' ? s.narration : '')).join(' '),
+  );
+  if (hasEmptyScene && expectedWords.length > 0) {
+    return {
+      ok: false,
+      expectedCount: expectedWords.length,
+      actualCount: actualWords.length,
+    };
+  }
+  const exactMatch =
+    expectedWords.length === actualWords.length &&
+    expectedWords.every((w, idx) => w === actualWords[idx]);
+  return {
+    ok: exactMatch,
+    expectedCount: expectedWords.length,
+    actualCount: actualWords.length,
+  };
+}
+
+function cleanSegmentText(text) {
+  return String(text || '')
+    .replace(/\r\n?/g, '\n')
+    .replace(/^\s{0,3}(?:#{1,6}\s+|[-*+]\s+|\d+[.)]\s+)/gm, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+export function segmentScriptDeterministically(
+  sourceText,
+  {
+    title,
+    topic,
+    style = 'kurzgesagt-3d',
+    format = '16:9',
+    theme = 'kurzgesagt-cosmos',
+    voice = 'af_heart',
+    speed = 1.05,
+  } = {},
+) {
+  const raw = String(sourceText || '').replace(/\r\n?/g, '\n').trim();
+  if (!raw) {
+    throw new Error('Cannot segment an empty script.');
+  }
+
+  const paragraphs = raw
+    .split(/\n\s*\n+/)
+    .map(cleanSegmentText)
+    .filter(Boolean);
+
+  let segments;
+  if (paragraphs.length >= 4 && paragraphs.length <= 7) {
+    segments = paragraphs;
+  } else {
+    const cleanAll = cleanSegmentText(raw);
+    const sentences = cleanAll
+      .split(/(?<=[.!?]["'\u201D\u2019)]*)\s+|\n+/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+
+    if (sentences.length <= 4) {
+      segments = sentences.length > 0 ? sentences : [cleanAll];
+    } else {
+      const sentenceWords = sentences.map((s) => normalizeWordsForVerbatimCheck(s).length || 1);
+      const totalWords = sentenceWords.reduce((acc, n) => acc + n, 0);
+      const idealCount = Math.max(4, Math.min(6, Math.round(totalWords / 18) || 5));
+      const targetCount = Math.min(sentences.length, idealCount);
+
+      segments = [];
+      let cursor = 0;
+      let remainingWords = totalWords;
+      for (let b = 0; b < targetCount; b += 1) {
+        const remainingBuckets = targetCount - b;
+        if (remainingBuckets === 1) {
+          segments.push(sentences.slice(cursor).join(' '));
+          break;
+        }
+        const targetWords = remainingWords / remainingBuckets;
+        const chunk = [];
+        let chunkWords = 0;
+        while (cursor < sentences.length - (remainingBuckets - 1)) {
+          const nextSentence = sentences[cursor];
+          const nextW = sentenceWords[cursor];
+          if (chunk.length > 0 && chunkWords + nextW > targetWords * 1.15 && chunkWords >= targetWords * 0.65) {
+            break;
+          }
+          chunk.push(nextSentence);
+          chunkWords += nextW;
+          cursor += 1;
+          if (chunkWords >= targetWords) {
+            break;
+          }
+        }
+        remainingWords -= chunkWords;
+        segments.push(chunk.join(' '));
+      }
+    }
+  }
+
+  const safeTheme = VALID_THEMES.has(theme) ? theme : 'kurzgesagt-cosmos';
+  const safeSpeed = typeof speed === 'number' && Number.isFinite(speed) ? speed : 1.05;
+  const resolvedTitle = title || topic || 'Explainer Video';
+  const resolvedTopic = topic || resolvedTitle;
+
+  return {
+    title: resolvedTitle,
+    topic: resolvedTopic,
+    style,
+    theme: safeTheme,
+    voice: voice || 'af_heart',
+    speed: safeSpeed,
+    format,
+    captions: { enabled: true, style: 'word-highlight' },
+    scenes: segments.map((narration, idx) => ({
+      id: `scene-${idx + 1}`,
+      sfx: idx === 0 ? 'none' : idx % 2 === 1 ? 'whoosh' : 'pop',
+      narration,
+    })),
+  };
+}
+
+export async function runWriterSegmentScript({
+  scriptText,
+  topic,
+  style = 'kurzgesagt-3d',
+  format = '16:9',
+  cfg,
+  stylesDoc,
+  verbose = false,
+  transcriptPath = null,
+  conversationLog = null,
+}) {
+  const thinking = Boolean(cfg.enableThinking);
+  const wordCount = normalizeWordsForVerbatimCheck(scriptText).length;
+  const promptSummary = `Writer Segment Verbatim Script (${wordCount} words, style=${style}, format=${format})`;
+
+  const systemPrompt = [
+    'You are the Writer Agent for a ~30-second 3D motion-graphics explainer video.',
+    'The user has provided an EXACT spoken script. Your ONLY job is to segment it cleanly into 4 to 7 visual beats and choose fitting metadata (`title`, `theme`, `voice`, `speed`, scene `id`s, and `sfx`).',
+    '',
+    '## CRITICAL VERBATIM RULE',
+    '- Preserve EVERY SINGLE WORD of the provided script in EXACT order.',
+    '- DO NOT add, drop, summarize, paraphrase, fix grammar, expand contractions, or invent hook/outro lines.',
+    '- Concatenating all `manifest.scenes[i].narration` strings with spaces MUST reproduce the exact original words verbatim.',
+    '- Aim for natural ~15–25 word beats (4–7 beats total, or match existing paragraph breaks when cleanly structured).',
+    '',
+    '## Visual Styles Reference',
+    stylesDoc,
+    '',
+    'Return ONLY valid JSON with this exact shape:',
+    '{',
+    '  "manifest": {',
+    '    "title": "...",',
+    '    "topic": "...",',
+    `    "style": "${style}",`,
+    '    "theme": "kurzgesagt-cosmos|kurzgesagt-daylight|kurzgesagt-sunset|midnight-neon|editorial-warm|blueprint-tech|emerald-studio",',
+    '    "voice": "af_heart",',
+    '    "speed": 1.05,',
+    `    "format": "${format}",`,
+    '    "captions": { "enabled": true, "style": "word-highlight" },',
+    '    "scenes": [',
+    '      { "id": "short-kebab-id", "sfx": "none|whoosh|pop", "narration": "EXACT verbatim slice of the user script" }',
+    '    ]',
+    '  }',
+    '}',
+    reasoningBudgetDirective(cfg),
+  ].join('\n');
+
+  const res = await callLocalModel({
+    cfg,
+    label: 'Writer Agent: Segment Verbatim Script',
+    promptSummary,
+    messages: [
+      { role: 'system', content: systemPrompt },
+      {
+        role: 'user',
+        content: [
+          topic ? `Title/Topic hint: ${topic}` : null,
+          `Visual style: ${style}`,
+          `Format: ${format}`,
+          '',
+          '## User Script (KEEP EVERY WORD VERBATIM)',
+          scriptText,
+        ]
+          .filter((line) => line !== null)
+          .join('\n'),
+      },
+    ],
+    jsonMode: true,
+    thinking,
+    reasoningBudgetTokens: cfg.reasoningBudgetTokens,
+    temperature: 0.2,
+    maxTokens: leanMaxTokens(thinking, cfg),
+    verbose,
+    transcriptPath,
+  });
+
+  const candidate = res.parsed?.manifest;
+  const check = verifyVerbatimSegments(scriptText, candidate?.scenes);
+  let manifest;
+  let verbatimFallbackUsed = false;
+
+  if (check.ok) {
+    manifest = {
+      title: candidate.title || topic || 'Explainer Video',
+      topic: candidate.topic || topic || candidate.title || 'Explainer Video',
+      style,
+      theme: VALID_THEMES.has(candidate.theme) ? candidate.theme : 'kurzgesagt-cosmos',
+      voice: candidate.voice || 'af_heart',
+      speed: typeof candidate.speed === 'number' && Number.isFinite(candidate.speed) ? candidate.speed : 1.05,
+      format,
+      captions:
+        candidate.captions && typeof candidate.captions === 'object'
+          ? candidate.captions
+          : { enabled: true, style: 'word-highlight' },
+      scenes: candidate.scenes.map((s, idx) => ({
+        id: typeof s.id === 'string' && s.id.trim() ? s.id.trim() : `scene-${idx + 1}`,
+        sfx: s.sfx === 'whoosh' || s.sfx === 'pop' || s.sfx === 'none' ? s.sfx : idx === 0 ? 'none' : 'whoosh',
+        narration: s.narration.trim(),
+      })),
+    };
+  } else {
+    verbatimFallbackUsed = true;
+    if (verbose) {
+      process.stderr.write(
+        `\n[Writer Guard] LLM segmentation drifted from verbatim source (expected ${check.expectedCount} words, got ${check.actualCount}); falling back to deterministic sentence splitter.\n`,
+      );
+    }
+    manifest = segmentScriptDeterministically(scriptText, {
+      title: candidate?.title || topic,
+      topic: topic || candidate?.topic || candidate?.title,
+      style,
+      format,
+      theme: candidate?.theme,
+      voice: candidate?.voice,
+      speed: candidate?.speed,
+    });
+  }
+
+  recordTurn(conversationLog, {
+    stage: 'writer-segment-verbatim-script',
+    promptSummary,
+    reasoning: res.reasoning,
+    reasoningChars: res.reasoningChars,
+    decision: verbatimFallbackUsed
+      ? `verbatim-fallback-${manifest.scenes.length}-beats (expected=${check.expectedCount}, actual=${check.actualCount})`
+      : `segmented-verbatim-${manifest.scenes.length}-beats`,
+    filesTouched: ['manifest.json'],
+  });
+
+  return {
+    manifest,
+    verbatimFallbackUsed,
+    reasoningChars: res.reasoningChars || 0,
+  };
+}
+
 export async function runWriterDraft({
   topic,
   style = 'kurzgesagt-3d',
@@ -249,6 +553,7 @@ export async function runDirectorPlan({
   style = 'kurzgesagt-3d',
   format = '16:9',
   writerDraft = null,
+  lockedManifest = null,
   cfg,
   kitApiDoc,
   stylesDoc,
@@ -257,15 +562,19 @@ export async function runDirectorPlan({
   conversationLog = null,
 }) {
   const thinking = Boolean(cfg.enableThinking);
-  const promptSummary = writerDraft
-    ? `Director Align & Storyboard against Writer's ${writerDraft.scenes?.length || 0}-beat draft`
-    : `Director Plan for "${topic}" (style=${style}, format=${format})`;
+  const promptSummary = lockedManifest
+    ? `Director Storyboard from Locked Manifest (${lockedManifest.scenes?.length || 0} beats)`
+    : writerDraft
+      ? `Director Align & Storyboard against Writer's ${writerDraft.scenes?.length || 0}-beat draft`
+      : `Director Plan for "${topic}" (style=${style}, format=${format})`;
 
   const systemPrompt = [
     'You are the Director Agent of a 3D motion-graphics studio.',
-    writerDraft
-      ? 'Review the Writer Agent draft script, design the cohesive per-scene 3D storyboard (`storyboard`), and provide crisp alignment notes (`directorNotesForWriter`) if narration phrasing or pacing should be tightened so Animators and TTS stay perfectly synchronized.'
-      : 'Design a cohesive ~30-second explainer film plan (manifest + detailed per-scene storyboard) before Animator sub-agents build individual scenes and an Editor sub-agent stitches them together.',
+    lockedManifest
+      ? 'Design a cohesive per-scene 3D storyboard (`storyboard`) strictly matching the user-provided LOCKED manifest (`lockedManifest`). The narration script, scene count, scene `id`s, `voice`, `speed`, `style`, and `format` are LOCKED and MUST NOT be altered.'
+      : writerDraft
+        ? 'Review the Writer Agent draft script, design the cohesive per-scene 3D storyboard (`storyboard`), and provide crisp alignment notes (`directorNotesForWriter`) if narration phrasing or pacing should be tightened so Animators and TTS stay perfectly synchronized.'
+        : 'Design a cohesive ~30-second explainer film plan (manifest + detailed per-scene storyboard) before Animator sub-agents build individual scenes and an Editor sub-agent stitches them together.',
     '',
     '## Visual Styles & Kit Constraints',
     stylesDoc,
@@ -281,18 +590,22 @@ export async function runDirectorPlan({
     '',
     'Return ONLY valid JSON with this exact shape:',
     '{',
-    '  "directorNotesForWriter": "Concise adjustments for Writer to tighten narration/visual match (or \'Approved as drafted\' if none needed).",',
-    '  "manifest": {',
-    '    "title": "...",',
-    '    "topic": "...",',
-    '    "style": "...",',
-    '    "theme": "kurzgesagt-cosmos|kurzgesagt-daylight|kurzgesagt-sunset|midnight-neon|editorial-warm|blueprint-tech|emerald-studio",',
-    '    "voice": "af_heart",',
-    '    "speed": 1.05,',
-    '    "format": "16:9",',
-    '    "captions": { "enabled": true, "style": "word-highlight" },',
-    '    "scenes": [{ "id": "...", "sfx": "none|whoosh|pop", "narration": "..." }]',
-    '  },',
+    ...(lockedManifest
+      ? []
+      : [
+          '  "directorNotesForWriter": "Concise adjustments for Writer to tighten narration/visual match (or \'Approved as drafted\' if none needed).",',
+          '  "manifest": {',
+          '    "title": "...",',
+          '    "topic": "...",',
+          '    "style": "...",',
+          '    "theme": "kurzgesagt-cosmos|kurzgesagt-daylight|kurzgesagt-sunset|midnight-neon|editorial-warm|blueprint-tech|emerald-studio",',
+          '    "voice": "af_heart",',
+          '    "speed": 1.05,',
+          '    "format": "16:9",',
+          '    "captions": { "enabled": true, "style": "word-highlight" },',
+          '    "scenes": [{ "id": "...", "sfx": "none|whoosh|pop", "narration": "..." }]',
+          '  },',
+        ]),
     '  "storyboard": {',
     '    "sharedEnvironment": {',
     '      "description": "Describe shared countertop/ground Y=0 surface, lighting, backdrop, and spatial zones.",',
@@ -336,9 +649,15 @@ export async function runDirectorPlan({
     `Topic: ${topic}`,
     `Visual style: ${style}`,
     `Format: ${format}`,
-    writerDraft ? `\n## Writer Agent Draft Script\n${JSON.stringify(writerDraft, null, 2)}` : '',
+    lockedManifest
+      ? `\n## LOCKED Manifest (DO NOT alter scene count, ids, narration, voice, speed, style, or format)\n${JSON.stringify(lockedManifest, null, 2)}`
+      : writerDraft
+        ? `\n## Writer Agent Draft Script\n${JSON.stringify(writerDraft, null, 2)}`
+        : '',
     'Requirements:',
-    '- Plan 5 to 6 scenes by default — or honor the exact scene count if the topic/prompt or Writer draft specifies one, keeping total narration ~55–85 spoken words (~15–25 words per scene).',
+    lockedManifest
+      ? `- \`storyboard.scenePlans\` MUST contain exactly ${lockedManifest.scenes.length} scene plan(s), matching \`lockedManifest.scenes\` 1-for-1 in length, order, and exact \`id\` (${lockedManifest.scenes.map((s) => s.id).join(', ')}).`
+      : '- Plan 5 to 6 scenes by default — or honor the exact scene count if the topic/prompt or Writer draft specifies one, keeping total narration ~55–85 spoken words (~15–25 words per scene).',
     '- `storyboard.scenePlans` MUST match `manifest.scenes` 1-for-1 in length, order, and `id`.',
   ]
     .filter(Boolean)
@@ -346,7 +665,11 @@ export async function runDirectorPlan({
 
   const res = await callLocalModel({
     cfg,
-    label: writerDraft ? 'Director: Align Script & Storyboard' : 'Director: Storyboard & Scene Plan',
+    label: lockedManifest
+      ? 'Director: Storyboard from Locked Manifest'
+      : writerDraft
+        ? 'Director: Align Script & Storyboard'
+        : 'Director: Storyboard & Scene Plan',
     promptSummary,
     messages: [
       { role: 'system', content: systemPrompt },
@@ -361,26 +684,38 @@ export async function runDirectorPlan({
     transcriptPath,
   });
 
-  const { manifest, storyboard, directorNotesForWriter } = res.parsed || {};
-  if (!manifest?.scenes?.length || !storyboard?.scenePlans?.length) {
+  const { manifest: parsedManifest, storyboard, directorNotesForWriter } = res.parsed || {};
+  const resolvedManifest = lockedManifest || parsedManifest;
+  if (!resolvedManifest?.scenes?.length || !storyboard?.scenePlans?.length) {
     throw new Error('Director failed to produce valid "manifest.scenes" and "storyboard.scenePlans".');
+  }
+  if (lockedManifest && storyboard.scenePlans.length !== lockedManifest.scenes.length) {
+    throw new Error(
+      `Director failed to match lockedManifest.scenes count 1-for-1 (expected ${lockedManifest.scenes.length}, got ${storyboard.scenePlans.length}).`,
+    );
   }
 
   recordTurn(conversationLog, {
-    stage: writerDraft ? 'director-align-storyboard' : 'director-plan',
+    stage: lockedManifest
+      ? 'director-storyboard-from-locked-manifest'
+      : writerDraft
+        ? 'director-align-storyboard'
+        : 'director-plan',
     promptSummary,
     reasoning: res.reasoning,
     reasoningChars: res.reasoningChars,
-    decision: directorNotesForWriter
-      ? `aligned-${manifest.scenes.length}-scenes: ${truncatePreview(directorNotesForWriter, 160)}`
-      : `planned-${manifest.scenes.length}-scenes`,
+    decision: lockedManifest
+      ? `storyboarded-locked-${lockedManifest.scenes.length}-scenes`
+      : directorNotesForWriter
+        ? `aligned-${resolvedManifest.scenes.length}-scenes: ${truncatePreview(directorNotesForWriter, 160)}`
+        : `planned-${resolvedManifest.scenes.length}-scenes`,
     filesTouched: ['storyboard.json'],
   });
 
   return {
-    manifest,
+    manifest: resolvedManifest,
     storyboard,
-    directorNotesForWriter: directorNotesForWriter || 'Approved as drafted.',
+    directorNotesForWriter: lockedManifest ? 'Locked manifest preserved.' : (directorNotesForWriter || 'Approved as drafted.'),
     reasoningChars: res.reasoningChars || 0,
   };
 }

@@ -48,7 +48,11 @@ Every model — whether **Local Studio Mode** (`1A`) or **Harness Studio Mode** 
      - `enableVision` (`true`) & `enableVisionThinking` (`true`): Director and targeted Animators/Editor inspect `0.5×` scene + transition stills visually with bounded reasoning.
      - `enableLocalSelfHeal` (`true`, `maxFixAttempts: 3`) & `enablePolishPass` (`true`, `maxPolishAttempts: 1`): local error healing and 1 Director Vision QA + fix pass by default (raise `maxPolishAttempts` to `2+` for extra polish passes) with snapshot rollback.
      - `verboseLogs` (`true`): streams live logs to `stderr` and writes `videos/<slug>/local-conversation.md`.
-2. **Visual Style**: If unspecified, ask which of the 10 styles to use before generating (`kurzgesagt-3d` recommended):
+2. **Optional Input Modes (Autonomous vs. Bring-Your-Own-Script / Locked Manifest)**:
+   - **Autonomous Writer (Default)**: Pass a topic/brief and let the Writer Agent draft the ~55–85 word script and negotiate 5–6 beats with the Director.
+   - **Plain-Text Script (`--script <file>` in 1A, or pasted script in chat in 1B)**: Segment the user's exact words into 4–7 visual beats **verbatim** (never rewrite, add, or drop words; deterministic fallback if LLM output drifts), then have the Director build `storyboard.json` from the locked beats.
+   - **Locked Manifest (`--manifest <file>` in 1A, or user-provided `manifest.json` in 1B)**: Bypass the Writer Agent completely, have the Director design `storyboard.json` matching `manifest.scenes` 1-for-1, and automatically reuse sibling `narration.wav` + `captions.json` (plus `sfx.wav` if present) for zero-drift audio/timing benchmarks (`--regenerate-audio` forces fresh Kokoro TTS).
+3. **Visual Style**: If unspecified, ask which of the 10 styles to use before generating (`kurzgesagt-3d` recommended):
 
 `kurzgesagt-3d` *(default)* · `2.5d-parallax` · `isometric` · `motion-graphics` · `2d-storytelling` · `whiteboard` · `kinetic-typography` · `comic-book` · `claymation-stopmotion` · `mixed-media-collage`
 
@@ -57,10 +61,22 @@ Every model — whether **Local Studio Mode** (`1A`) or **Harness Studio Mode** 
 Keep the harness model **strictly as a lightweight coordinator** so all Writer, Director, Early Editor, Animator Swarm, Final Editor, self-heal, and Vision QA tokens go to your configured local model:
 
 ```bash
+# Topic mode (autonomous Writer <-> Director -> full studio pipeline)
 node skills/explainer-video/scripts/run_local_pipeline.mjs \
   --topic "<topic>" \
   --style <style> \
   --format 16:9
+
+# Plain-text script mode (segments exact words verbatim, skips script rewriting)
+node skills/explainer-video/scripts/run_local_pipeline.mjs \
+  --script path/to/script.txt \
+  --style <style> \
+  --format 16:9
+
+# Locked manifest mode (bypasses Writer, reuses sibling narration.wav + captions.json when present)
+node skills/explainer-video/scripts/run_local_pipeline.mjs \
+  --manifest path/to/manifest.json \
+  --slug <target-slug>
 ```
 
 For follow-up edits, run revisions through the local model too:

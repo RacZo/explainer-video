@@ -14,6 +14,7 @@ import {
   runEditorStitch,
   runWriterDraft,
   runWriterFinalLock,
+  runWriterSegmentScript,
   writeSceneTypes,
 } from './multi_agent_studio.mjs';
 import { scaffoldProject } from './scaffold_project.mjs';
@@ -25,12 +26,15 @@ function parseArgs(argv) {
   const args = {
     style: 'kurzgesagt-3d',
     format: '16:9',
+    _styleExplicit: false,
+    _formatExplicit: false,
     skipPolish: false,
     stillsOnly: false,
     dryRun: false,
     verbose: false,
     quiet: false,
     singleAgent: false,
+    regenerateAudio: false,
   };
   for (let i = 0; i < argv.length; i += 1) {
     const flag = argv[i];
@@ -46,6 +50,8 @@ function parseArgs(argv) {
       args.quiet = true;
     } else if (flag === '--single-agent') {
       args.singleAgent = true;
+    } else if (flag === '--regenerate-audio') {
+      args.regenerateAudio = true;
     } else if (flag.startsWith('--')) {
       const key = flag.slice(2);
       const val = argv[i + 1];
@@ -53,15 +59,31 @@ function parseArgs(argv) {
         throw new Error(`Missing value for --${key}`);
       }
       args[key] = val;
+      if (key === 'style') {
+        args._styleExplicit = true;
+      } else if (key === 'format') {
+        args._formatExplicit = true;
+      }
       i += 1;
     }
   }
-  if (!args.topic && !args.project) {
+  if (args.script && args.manifest) {
+    throw new Error('Cannot pass both --script and --manifest. Choose one input source.');
+  }
+  if ((args.script || args.manifest) && args.project) {
+    throw new Error('Cannot combine --script or --manifest with --project revision mode.');
+  }
+  if ((args.script || args.manifest) && args.singleAgent) {
+    throw new Error('--script and --manifest require the multi-agent studio pipeline (cannot be combined with --single-agent).');
+  }
+  if (!args.topic && !args.script && !args.manifest && !args.project) {
     throw new Error(
       [
         'Usage:',
-        '  New video:    run_local_pipeline.mjs --topic "<topic>" [--slug <slug>] [--style <style>] [--format 16:9|9:16|1:1] [--config <path>] [--skip-polish] [--stills-only] [--single-agent] [--verbose|--quiet] [--dry-run]',
-        '  Revise video: run_local_pipeline.mjs --project videos/<slug> --feedback "<changes>" [--config <path>] [--skip-polish] [--stills-only] [--verbose|--quiet] [--dry-run]',
+        '  New video (topic):    run_local_pipeline.mjs --topic "<topic>" [--slug <slug>] [--style <style>] [--format 16:9|9:16|1:1] [--config <path>] [--skip-polish] [--stills-only] [--single-agent] [--verbose|--quiet] [--dry-run]',
+        '  New video (script):   run_local_pipeline.mjs --script <file> [--topic "<title>"] [--slug <slug>] [--style <style>] [--format 16:9|9:16|1:1] [--config <path>] [--skip-polish] [--stills-only] [--verbose|--quiet] [--dry-run]',
+        '  New video (manifest): run_local_pipeline.mjs --manifest <file> [--slug <slug>] [--style <style>] [--format 16:9|9:16|1:1] [--regenerate-audio] [--config <path>] [--skip-polish] [--stills-only] [--verbose|--quiet] [--dry-run]',
+        '  Revise video:         run_local_pipeline.mjs --project videos/<slug> --feedback "<changes>" [--config <path>] [--skip-polish] [--stills-only] [--verbose|--quiet] [--dry-run]',
       ].join('\n'),
     );
   }
@@ -709,20 +731,116 @@ async function main() {
   const stylesDoc = fs.readFileSync(path.join(skillDir, 'references', 'styles.md'), 'utf-8');
 
   const isRevision = Boolean(args.project);
-  const resolvedSlug = args.slug || slugify(args.topic || path.basename(args.project || 'explainer'));
+  const inputMode = isRevision
+    ? 'revise'
+    : args.manifest
+      ? 'manifest'
+      : args.script
+        ? 'script'
+        : 'topic';
+
+  if ((inputMode === 'manifest' || inputMode === 'script') && !useMultiAgentSwarm) {
+    throw new Error('--script and --manifest require enableMultiAgentSwarm=true (multi-agent studio pipeline).');
+  }
+
+  let lockedManifestPath = null;
+  let lockedManifestInput = null;
+  let siblingNarrationWav = null;
+  let siblingCaptionsJson = null;
+  let siblingSfxWav = null;
+  let reuseSiblingAudio = false;
+  let scriptPath = null;
+  let scriptText = null;
+
+  if (inputMode === 'manifest') {
+    lockedManifestPath = path.resolve(args.manifest);
+    if (!fs.existsSync(lockedManifestPath)) {
+      throw new Error(`Manifest file not found: ${lockedManifestPath}`);
+    }
+    try {
+      lockedManifestInput = JSON.parse(fs.readFileSync(lockedManifestPath, 'utf-8'));
+    } catch (err) {
+      throw new Error(`Failed to parse manifest JSON at ${lockedManifestPath}: ${err.message}`);
+    }
+    if (
+      !lockedManifestInput ||
+      typeof lockedManifestInput !== 'object' ||
+      !Array.isArray(lockedManifestInput.scenes) ||
+      lockedManifestInput.scenes.length === 0 ||
+      lockedManifestInput.scenes.some((s) => !s || typeof s.narration !== 'string' || !s.narration.trim())
+    ) {
+      throw new Error(
+        `Invalid manifest at ${lockedManifestPath}: expected a non-empty "scenes" array with string "narration" per scene.`,
+      );
+    }
+    if (!args._styleExplicit && lockedManifestInput.style) {
+      args.style = lockedManifestInput.style;
+    }
+    if (!args._formatExplicit && lockedManifestInput.format) {
+      args.format = lockedManifestInput.format;
+    }
+    const sourceDir = path.dirname(lockedManifestPath);
+    siblingNarrationWav = path.join(sourceDir, 'narration.wav');
+    siblingCaptionsJson = path.join(sourceDir, 'captions.json');
+    siblingSfxWav = path.join(sourceDir, 'sfx.wav');
+    reuseSiblingAudio =
+      !args.regenerateAudio &&
+      fs.existsSync(siblingNarrationWav) &&
+      fs.existsSync(siblingCaptionsJson);
+  } else if (inputMode === 'script') {
+    scriptPath = path.resolve(args.script);
+    if (!fs.existsSync(scriptPath)) {
+      throw new Error(`Script file not found: ${scriptPath}`);
+    }
+    scriptText = fs.readFileSync(scriptPath, 'utf-8').trim();
+    if (!scriptText) {
+      throw new Error(`Script file is empty: ${scriptPath}`);
+    }
+  }
+
+  const resolvedSlug =
+    args.slug ||
+    slugify(
+      args.topic ||
+        lockedManifestInput?.title ||
+        lockedManifestInput?.topic ||
+        (args.script ? path.basename(args.script, path.extname(args.script)) : null) ||
+        (args.manifest ? path.basename(path.dirname(path.resolve(args.manifest))) : null) ||
+        path.basename(args.project || 'explainer'),
+    );
   const outDir = path.resolve(args.project || path.join(repoRoot, 'videos', resolvedSlug));
   const transcriptPath = path.join(outDir, 'local-conversation.md');
   const storyboardPath = path.join(outDir, 'storyboard.json');
 
   const useWriterAlignment =
-    useMultiAgentSwarm && Boolean(cfg.enableWriterAgent) && Number(cfg.maxWriterDirectorRounds ?? 1) >= 1;
+    inputMode === 'topic' &&
+    useMultiAgentSwarm &&
+    Boolean(cfg.enableWriterAgent) &&
+    Number(cfg.maxWriterDirectorRounds ?? 1) >= 1;
+
+  const frontEndCreateStages =
+    inputMode === 'manifest'
+      ? [
+          'load-locked-manifest',
+          'director-storyboard-from-locked-manifest',
+          reuseSiblingAudio ? 'reuse-sibling-narration-and-captions' : 'generate-local-narration-and-sfx',
+        ]
+      : inputMode === 'script'
+        ? [
+            'writer-segment-verbatim-script',
+            'director-storyboard-from-locked-manifest',
+            'generate-local-narration-and-sfx',
+          ]
+        : [
+            ...(useWriterAlignment
+              ? ['writer-draft', 'director-align-storyboard', 'writer-final-lock']
+              : ['director-plan']),
+            'generate-local-narration-and-sfx',
+          ];
 
   const plannedCreateStages = useMultiAgentSwarm
     ? [
-        ...(useWriterAlignment
-          ? ['writer-draft', 'director-align-storyboard', 'writer-final-lock']
-          : ['director-plan']),
-        'generate-local-narration-and-sfx',
+        ...frontEndCreateStages,
         'deterministic-scaffold',
         'early-editor-props-and-world',
         cfg.enableLocalSelfHeal ? 'early-typecheck-with-local-self-heal' : 'early-typecheck-strict',
@@ -748,6 +866,10 @@ async function main() {
         {
           dryRun: true,
           mode: isRevision ? 'revise' : 'create',
+          inputMode,
+          scriptPath,
+          lockedManifestPath,
+          reuseSiblingAudio,
           executionMode: cfg.executionMode,
           outDir,
           transcriptPath,
@@ -845,12 +967,82 @@ async function main() {
   let isMultiSceneProject = false;
 
   if (!isRevision && useMultiAgentSwarm) {
-    // MULTI-AGENT CREATE WORKFLOW: Writer <-> Director -> Narration -> Animator Swarm -> Editor -> TSC -> Stills -> Director Review
+    // MULTI-AGENT CREATE WORKFLOW: Writer <-> Director (or Script/Manifest Lock) -> Narration -> Animator Swarm -> Editor -> TSC -> Stills -> Director Review
     isMultiSceneProject = true;
     fs.mkdirSync(outDir, { recursive: true });
     const draftPath = path.join(outDir, 'script-draft.json');
 
-    if (useWriterAlignment) {
+    if (inputMode === 'manifest') {
+      logStage(
+        verbose,
+        `Stage 1a: Loaded locked manifest (${lockedManifestInput.scenes.length} beats) from ${lockedManifestPath}...`,
+      );
+      manifest = {
+        ...lockedManifestInput,
+        style: args.style,
+        format: args.format,
+      };
+      conversationLog.push(
+        buildConversationEntry({
+          stage: 'load-locked-manifest',
+          promptSummary: `Loaded locked manifest from ${lockedManifestPath} (${manifest.scenes.length} beats)`,
+          reasoning: '',
+          reasoningChars: 0,
+          decision: `loaded-${manifest.scenes.length}-locked-beats`,
+          filesObj: { 'manifest.json': true },
+        }),
+      );
+
+      logStage(verbose, `Stage 1b: Director Agent designing storyboard from locked manifest with ${cfg.model}...`);
+      const plan = await runDirectorPlan({
+        topic: args.topic || manifest.topic || manifest.title || resolvedSlug,
+        style: args.style,
+        format: args.format,
+        lockedManifest: manifest,
+        cfg,
+        kitApiDoc,
+        stylesDoc,
+        verbose,
+        transcriptPath,
+        conversationLog,
+      });
+      localLlmCalls += 1;
+      reasoningChars += plan.reasoningChars;
+      storyboard = plan.storyboard;
+    } else if (inputMode === 'script') {
+      logStage(verbose, `Stage 1a: Writer Agent segmenting user script verbatim with ${cfg.model}...`);
+      const segRes = await runWriterSegmentScript({
+        scriptText,
+        topic: args.topic || path.basename(scriptPath, path.extname(scriptPath)),
+        style: args.style,
+        format: args.format,
+        cfg,
+        stylesDoc,
+        verbose,
+        transcriptPath,
+        conversationLog,
+      });
+      localLlmCalls += 1;
+      reasoningChars += segRes.reasoningChars;
+      manifest = segRes.manifest;
+
+      logStage(verbose, `Stage 1b: Director Agent designing storyboard from segmented verbatim manifest with ${cfg.model}...`);
+      const plan = await runDirectorPlan({
+        topic: args.topic || manifest.topic || manifest.title || resolvedSlug,
+        style: args.style,
+        format: args.format,
+        lockedManifest: manifest,
+        cfg,
+        kitApiDoc,
+        stylesDoc,
+        verbose,
+        transcriptPath,
+        conversationLog,
+      });
+      localLlmCalls += 1;
+      reasoningChars += plan.reasoningChars;
+      storyboard = plan.storyboard;
+    } else if (useWriterAlignment) {
       logStage(verbose, `Stage 1a: Writer Agent drafting script for "${args.topic}" with ${cfg.model}...`);
       const draftRes = await runWriterDraft({
         topic: args.topic,
@@ -920,16 +1112,31 @@ async function main() {
     fs.writeFileSync(storyboardPath, JSON.stringify(storyboard, null, 2) + '\n', 'utf-8');
     writeSceneTypes(outDir);
 
-    logStage(verbose, 'Stage 2: Generating Kokoro TTS narration, SFX, and word captions for beat timing...');
-    const nar = runCommand(
-      'uv',
-      ['run', narrationScript, '--manifest', manifestPath, '--out-dir', outDir],
-      repoRoot,
-    );
-    if (!nar.ok) {
-      throw new Error(`Narration generation failed:\n${nar.stdout}\n${nar.stderr}`);
+    if (reuseSiblingAudio) {
+      logStage(verbose, `Stage 2: Reusing sibling narration.wav & captions.json from ${path.dirname(lockedManifestPath)}...`);
+      if (path.resolve(siblingNarrationWav) !== path.resolve(narrationWav)) {
+        fs.copyFileSync(siblingNarrationWav, narrationWav);
+      }
+      if (path.resolve(siblingCaptionsJson) !== path.resolve(captionsJson)) {
+        fs.copyFileSync(siblingCaptionsJson, captionsJson);
+      }
+      const destSfxWav = path.join(outDir, 'sfx.wav');
+      if (fs.existsSync(siblingSfxWav) && path.resolve(siblingSfxWav) !== path.resolve(destSfxWav)) {
+        fs.copyFileSync(siblingSfxWav, destSfxWav);
+      }
+      captions = JSON.parse(fs.readFileSync(captionsJson, 'utf-8'));
+    } else {
+      logStage(verbose, 'Stage 2: Generating Kokoro TTS narration, SFX, and word captions for beat timing...');
+      const nar = runCommand(
+        'uv',
+        ['run', narrationScript, '--manifest', manifestPath, '--out-dir', outDir],
+        repoRoot,
+      );
+      if (!nar.ok) {
+        throw new Error(`Narration generation failed:\n${nar.stdout}\n${nar.stderr}`);
+      }
+      captions = JSON.parse(fs.readFileSync(captionsJson, 'utf-8'));
     }
-    captions = JSON.parse(fs.readFileSync(captionsJson, 'utf-8'));
 
     logStage(verbose, 'Stage 2b: Running deterministic scaffold (index.ts, scenes/types.ts, World.tsx, starter props.tsx, scene stubs)...');
     scaffoldProject({ projectDir: outDir, force: true });
